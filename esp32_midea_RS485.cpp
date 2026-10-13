@@ -138,10 +138,10 @@ void ESP32_Midea_RS485Class::begin(HardwareSerial *hwSerial, uint8_t ro_pin, uin
   }
   if((State.ModeFlags&0x04) == 0x04)
   {
-    DesiredState.Swing = MIDEA_SWING_OFF;
+    DesiredState.Swing = MIDEA_SWING_ON;
   }else
   {
-    DesiredState.Swing = MIDEA_SWING_ON;
+    DesiredState.Swing = MIDEA_SWING_OFF;
   }
   if((State.ModeFlags&0x88) == 0x88)
   {
@@ -215,11 +215,70 @@ uint8_t ESP32_Midea_RS485Class::SetVent(MideaACOpFeatureStateType value)
    return 1;     
 }
 
+//Reads whatever arrived on the bus, locates the 32 byte response frame inside it
+//(tolerates leading/trailing junk bytes, e.g. 33 or 34 byte reads) and parses it.
+//ACNotResponding: 0 = parsed OK, 1 = no/invalid response, 2 = no frame found in the data.
+void ESP32_Midea_RS485Class::ReceiveResponse()
+{
+    uint8_t i,count,start;
+
+    State.ACNotResponding = 1;
+
+    count = 0;
+    while(SerialBus->available() && (count<40))
+    {
+        ReceivedData[count++]=SerialBus->read();
+    }
+    while(SerialBus->available())
+    {
+        SerialBus->read();
+    }
+    for(i=count;i<40;i++)
+    {
+        ReceivedData[i]=0;
+    }
+
+    if(0==count)
+    {
+        return;
+    }
+
+    start = 0xFF;
+    for(i=0;(i+32)<=count;i++)
+    {
+        if((PREAMBLE==ReceivedData[i])&&(PROLOGUE==ReceivedData[i+0x1F]))
+        {
+            start = i;
+            break;
+        }
+    }
+    if(0xFF==start)
+    {
+        State.ACNotResponding = 2;
+        return;
+    }
+    if(start>0)
+    {
+        for(i=0;i<32;i++)
+        {
+            ReceivedData[i]=ReceivedData[start+i];
+        }
+        for(i=32;i<40;i++)
+        {
+            ReceivedData[i]=0;
+        }
+    }
+    if(1 == ParseResponse())
+    {
+        State.ACNotResponding = 1;
+    } else {
+        State.ACNotResponding = 0;
+    }
+}
+
 static uint8_t ccc =60;
 void ESP32_Midea_RS485Class::Update()
 {
-    uint8_t i,resp;
-    
     if(0==UpdateNextCycle)
     {
       //construct querry command
@@ -272,21 +331,26 @@ void ESP32_Midea_RS485Class::Update()
       }
       //set temp 
       SentData[8] =  DesiredState.SetTemp;
-      //set mode flags
-      //SentData[9] =   (DesiredState.AuxHeat_Turbo<<1)|(DesiredState.Echo_Sleep<<0)|(DesiredState.Swing<<2)|(DesiredState.Vent*0x88);
-
-      uint8_t d =  MIDEA_SWING_OFF;//DesiredState.Swing;//71;//ccc++;
-      if (DesiredState.Swing == MIDEA_SWING_ON) {
-        d= DesiredState.SwingPos;
+      //set mode flags: bit field (MODE_FLAG_ECO 0x01, MODE_FLAG_AUX_HEAT 0x02,
+      //MODE_FLAG_SWING 0x04, MODE_FLAG_VENT 0x88). The MKG-300B drops to Off
+      //when the IR louver codes (0x41..0x47) are sent here; the MKG-250B instead
+      //needs them in bytes 9 and 12 (0x47 swing, 0x46 stop, echoed in response byte 0x11).
+      //On the MKG-250B, 0x00 leaves the louver as it is, and a louver code in the frame
+      //makes it refuse to power on, so send one only for a swing change on a running unit.
+      SentData[9] = MODE_FLAG_NORM;
+      SentData[12] = 0;
+      if (Mkg250b) {
+        if (SwingChange && (State.OpMode != MIDEA_AC_OPMODE_OFF)) {
+          SentData[9] = (DesiredState.Swing == MIDEA_SWING_ON) ? MIDEA_SWING_AUTO : MIDEA_SWING1_OFF2;
+          SentData[12] = SentData[9];
+        }
+        SwingChange = false;
+      } else if (DesiredState.Swing == MIDEA_SWING_ON) {
+        SentData[9] |= MODE_FLAG_SWING;
       }
-      //Serial.println(d);
-      SentData[9]=d;
-      //set timer start
-      SentData[10] =  TIMER_INVALID;
-      //set timer stop
-      SentData[11] =  TIMER_INVALID;
-      //unknown -> 0
-      SentData[12] =  d;
+      //timer start/stop: the MKG-250B refuses to power on from Off unless both are 0x00
+      SentData[10] =  Mkg250b ? 0 : TIMER_INVALID;
+      SentData[11] =  Mkg250b ? 0 : TIMER_INVALID;
       SentData[13] =  0xFF-SentData[1];
       SentData[15] =  PROLOGUE;
 
@@ -294,8 +358,6 @@ void ESP32_Midea_RS485Class::Update()
       if (DesiredState.OpMode == MIDEA_AC_OPMODE_OFF){
         SentData[7] = 0;
         SentData[9] = 0;   // Clear swing value
-        SentData[10] = TIMER_INVALID;
-        SentData[11] = TIMER_INVALID;
         SentData[12] = 0;  // Clear duplicate swing value
       }
 
@@ -309,54 +371,12 @@ void ESP32_Midea_RS485Class::Update()
     delay(Master_Send_Time);
     //digitalWrite(ComControlPin, RS485_RX_PIN_VALUE);
     delay(Slave_Resp_Time);
-    
-    State.ACNotResponding = 1;
-    
-    resp = SerialBus->available();
-    if(resp==32)
-    {
-        for(i=0;i<32;i++)
-        {
-            ReceivedData[i]=SerialBus->read();
-        }
-      if(1 == ParseResponse())
-      {
-        State.ACNotResponding = 1;
-      } else {
-        State.ACNotResponding = 0;
-      }
-    } else if(resp==34) 
-    {
-         SerialBus->read();
-        for(i=0;i<32;i++)
-        {
-            ReceivedData[i]=SerialBus->read();
-        }
-        SerialBus->read();
-      if(1 == ParseResponse())
-      {
-        State.ACNotResponding = 1;
-      } else {
-        State.ACNotResponding = 0;
-      }
-    }else if(resp>0)
-        {
-            for(i=0;i<resp;i++)
-            {
-                ReceivedData[i]=SerialBus->read();
-            }
-            for(i=resp;i<40;i++)
-            {
-                ReceivedData[i]=0;
-            }
-            State.ACNotResponding = 2;
-        } 
+
+    ReceiveResponse();
 }
 
 void ESP32_Midea_RS485Class::Lock()
 {
-    uint8_t i,resp;
-    
       //construct lock command
       SentData[0] =  PREAMBLE;
       SentData[1] =  MASTER_COMMAND_LOCK;
@@ -382,40 +402,11 @@ void ESP32_Midea_RS485Class::Lock()
     delay(Master_Send_Time);
     //digitalWrite(ComControlPin, RS485_RX_PIN_VALUE);
     delay(Slave_Resp_Time);
-    
-    State.ACNotResponding = 1;
-    
-    resp = SerialBus->available();
 
-    if(resp==32)
-    {
-        for(i=0;i<32;i++)
-        {
-            ReceivedData[i]=SerialBus->read();
-        }
-      if(1 == ParseResponse())
-      {
-        State.ACNotResponding = 1;
-      } else {
-        State.ACNotResponding = 0;
-      }
-    }else if(resp>0)
-        {
-            for(i=0;i<resp;i++)
-            {
-                ReceivedData[i]=SerialBus->read();
-            }
-            for(i=resp;i<40;i++)
-            {
-                ReceivedData[i]=0;
-            }
-            State.ACNotResponding = 2;
-        } 
+    ReceiveResponse();
 }
 void ESP32_Midea_RS485Class::Unlock()
 {
-    uint8_t i,resp;
-    
       //construct unlock command
       SentData[0] =  PREAMBLE;
       SentData[1] =  MASTER_COMMAND_UNLOCK;
@@ -439,36 +430,29 @@ void ESP32_Midea_RS485Class::Unlock()
     delay(Master_Send_Time);
     //digitalWrite(ComControlPin, RS485_RX_PIN_VALUE);
     delay(Slave_Resp_Time);
-    
-    State.ACNotResponding = 1;
-    
-    resp = SerialBus->available();
 
-    if(resp==32)
+    ReceiveResponse();
+}
+
+//Debug helper: sends an arbitrary 16 byte frame (preamble, command check, CRC and
+//prologue are filled in) and receives/parses the response like Update() does.
+void ESP32_Midea_RS485Class::SendRaw(const uint8_t *frame)
+{
+    uint8_t i;
+    for(i=0;i<16;i++)
     {
-        for(i=0;i<32;i++)
-        {
-            ReceivedData[i]=SerialBus->read();
-        }
-      if(1 == ParseResponse())
-      {
-        State.ACNotResponding = 1;
-      } else {
-        State.ACNotResponding = 0;
-      }
-    }else if(resp>0)
-        {
-            for(i=0;i<resp;i++)
-            {
-                ReceivedData[i]=SerialBus->read();
-            }
-            for(i=resp;i<40;i++)
-            {
-                ReceivedData[i]=0;
-            }
-            State.ACNotResponding = 2;
-        } 
-    
+        SentData[i] = frame[i];
+    }
+    SentData[0] =  PREAMBLE;
+    SentData[13] =  0xFF-SentData[1];
+    SentData[15] =  PROLOGUE;
+    SentData[14] = CalculateCRC(TRANSMIT_CRC);
+
+    SerialBus->write(SentData,16);
+    delay(Master_Send_Time);
+    delay(Slave_Resp_Time);
+
+    ReceiveResponse();
 }
 
 uint8_t ESP32_Midea_RS485Class::CalculateCRC(uint8_t len)

@@ -103,10 +103,16 @@ class ESP32_Midea_RS485Class {
     void Update();
     void Lock();
     void Unlock();
+    void SendRaw(const uint8_t *frame);
     MideaACPropertiesType State;
     uint8_t SentData[16];
     uint8_t ReceivedData[40];
     MideaACCommandType DesiredState;
+    //MKG-250B set-frame dialect: timer bytes 0x00 (it refuses to power on with 0x80)
+    //and swing as louver codes in bytes 9 and 12 (it ignores the 0x04 swing bit)
+    bool Mkg250b = false;
+    //MKG-250B: set when the swing switch was changed; the next set frame carries the louver code
+    bool SwingChange = false;
 
   private:
     HardwareSerial *SerialBus;
@@ -120,6 +126,7 @@ class ESP32_Midea_RS485Class {
   protected:
     uint8_t CalculateCRC(uint8_t len);
     void ClearResponseBuffer();
+    void ReceiveResponse();
     uint8_t ParseResponse();
     uint8_t CalculateSetTime(uint32_t time);
     uint32_t CalculateGetTime(uint8_t time);

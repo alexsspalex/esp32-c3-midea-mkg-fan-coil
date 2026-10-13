@@ -49,14 +49,19 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
 
   uint8_t update_command=0;
   uint8_t update_internal=0;
+  // set by the Mode select callback: only an explicit mode change may change the mode
+  bool mode_requested = false;
+  uint32_t mode_cmd_ms = 0;
 
   BunicutzACSensor2(\
   esphome::template_::TemplateSelect *&_SetMode_in,\
   esphome::template_::TemplateSelect *&_SetFanMode_in,\
   esphome::template_::TemplateNumber *&_SetTemp_in, \
   esphome::template_::TemplateSwitch *&_swing_in, \
-  esphome::template_::TemplateSelect *&_swing_pos_in \
-  ) : PollingComponent(20000)  {
+  esphome::template_::TemplateSelect *&_swing_pos_in, \
+  bool mkg250b = false \
+  ) : PollingComponent(5000)  {
+  ESP32_Midea_RS485.Mkg250b = mkg250b;
   _SetMode=_SetMode_in;
   _SetFanMode = _SetFanMode_in;
   _SetTemp=_SetTemp_in;
@@ -64,15 +69,15 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   _swingPos = _swing_pos_in;
 
     _SetMode->add_on_state_callback([this](std::string value, size_t size)
-                                        { if((1 != update_internal)&&(value != SetMode)){update_command =1; update2();} });
+                                        { if((1 != update_internal)&&(value != SetMode)){update_command =1; mode_requested = true; update2();} });
     _SetFanMode->add_on_state_callback([this](std::string value, size_t size)
                                         { if((1 != update_internal)&&(value != SetFanMode)){update_command =1;update2();}});
     _SetTemp->add_on_state_callback([this](float value)
                                         { if((1 != update_internal)&&(value != SetTemp)){update_command =1;update2();}});
     _swing->add_on_state_callback([this](bool value)
-                                        { if((1 != update_internal)&&(value != swing)){update_command =1;update2();}});
-    _swingPos->add_on_state_callback([this](std::string value, size_t size)
-                                        { if((1 != update_internal)&&(value != swingPos)){update_command =1;update2();} });
+                                        { if((1 != update_internal)&&(value != swing)){update_command =1; ESP32_Midea_RS485.SwingChange = true; update2();}});
+    // SwingPos intentionally has no callback: only swing on/off is sent (the MKG-300B
+    // has no louver field; on the MKG-250B fixed positions are untested).
   
   }
 
@@ -116,7 +121,8 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
             NOP();
         }
         ESP_LOGD("custom","Continue execution");
-        update_command = 1;
+        // no "update_command = 1" here: that turned any poll within 4 s of a command
+        // into a set command built from HA's (possibly stale) state
         started = 1;
         updateExecute();
     }
@@ -127,13 +133,32 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   void updateExecute()  {
   float temp;
   uint8_t index;
+  bool sent_set = false;
 
   if(1==update_command)
   {
     SetMode = _SetMode->state.c_str();
     swing = _swing->state;
     SetFanMode = _SetFanMode->state.c_str();
-    swingPos = _swingPos->state.c_str();
+
+    // HA's mode can be stale (e.g. the unit was powered on by IR since the last poll),
+    // so for temp/fan/swing changes query the unit and keep the mode it is actually in.
+    // Not within 5 s of a mode command: the unit may not have applied it yet.
+    if(mode_requested)
+    {
+        mode_cmd_ms = millis();
+    }
+    else if(millis() - mode_cmd_ms > 5000)
+    {
+        static const char *const mode_names[] = {"Off","Auto","Auto_Heat","Auto_Cool","Cool","Dry","Heat","Fan","Unknown"};
+        ESP32_Midea_RS485.Update();
+        if((ESP32_Midea_RS485.State.ACNotResponding == 0) && (ESP32_Midea_RS485.State.OpMode != MIDEA_AC_OPMODE_UNKOWN))
+        {
+            SetMode = mode_names[ESP32_Midea_RS485.State.OpMode];
+            ESP_LOGD("custom","Keeping actual unit mode %s", SetMode.c_str());
+        }
+    }
+    mode_requested = false;
 
     if(SetMode == "Auto")
     {
@@ -161,9 +186,8 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
         ESP32_Midea_RS485.SetMode(MIDEA_AC_OPMODE_COOL);
         if (ESP32_Midea_RS485.State.OpMode != ESP32_Midea_RS485.DesiredState.OpMode){
             swing=false;
-            SetFanMode="Auto";  
-            swingPos="Auto";
-        }        
+            SetFanMode="Auto";
+        }
     }
     if(SetMode == "Heat")
     {
@@ -240,58 +264,13 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     }
 
 
-    //m1 = ESP32_Midea_RS485.State.OpMode;
-    //DesiredState.OpMode
-    if (/*ESP32_Midea_RS485.State.OpMode != MIDEA_AC_OPMODE_OFF &&
-        SetMode != "Off" &&*/
-        ESP32_Midea_RS485.State.OpMode == ESP32_Midea_RS485.DesiredState.OpMode
-      ){
+    // No SetSwingPos here: sending the position codes (0x41..0x47) in the mode-flags
+    // byte made the MKG-300B drop to Off. The MKG-250B swing codes are handled in Update().
 
 
-      if(swingPos == "Auto")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_AUTO);
-        }
-        if(swingPos == "1")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_1);
-        }
-        if(swingPos =="2")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_2);
-        }
-        if(swingPos == "3")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_3);
-        }
-        if(swingPos == "4")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_4);
-        }
-        if(swingPos == "5")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING_5);
-        }
-        if(swingPos == "OFF")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING1_OFF);
-        }
-        if(swingPos == "OFF1")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING1_OFF1);
-        }
-        if(swingPos == "OFF2")
-        {
-            ESP32_Midea_RS485.SetSwingPos(MIDEA_SWING1_OFF2);
-        }
-    }
-
-
-
-
-
-    update_command = 2;
-  } 
+    update_command = 0;
+    sent_set = true;
+  }
 
   ESP32_Midea_RS485.Update();
 
@@ -359,7 +338,13 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     ESP32_Midea_RS485.ReceivedData[index]=0;
   }
   
-  if(ESP32_Midea_RS485.State.ACNotResponding == 0)
+  if(sent_set)
+  {
+    // Some units (MKG-250B) answer a set with their state from BEFORE the command;
+    // publishing that bounces HA back to the old values. Re-poll shortly instead.
+    this->set_timeout("post_set_poll", 1500, [this]() { this->update(); });
+  }
+  else if(ESP32_Midea_RS485.State.ACNotResponding == 0)
   {
     update_internal = 1;
     
@@ -396,6 +381,9 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     {
         _SetMode->publish_state("Unknown");
     }
+    // track the actual unit state, so that re-selecting an option that differs
+    // from reality (e.g. after the unit refused a command) sends a new command
+    SetMode = _SetMode->state;
 
     if(ESP32_Midea_RS485.State.FanMode == MIDEA_AC_FANMODE_AUTO)
     {
@@ -413,7 +401,8 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     {
         _SetFanMode->publish_state("Unknown");
     }
-    
+    SetFanMode = _SetFanMode->state;
+
     if(ESP32_Midea_RS485.State.SetTemp>0)
     {
         temp = ESP32_Midea_RS485.State.SetTemp * 1.0;
@@ -422,6 +411,7 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
         {
             _SetTemp->publish_state(18);
         }
+    SetTemp = (uint8_t)_SetTemp->state;
     
     //_aux_heat->publish_state((ESP32_Midea_RS485.State.OperatingFlags&0x02)>0);
     //_echo_sleep->publish_state((ESP32_Midea_RS485.State.OperatingFlags&0x01)>0);
@@ -429,7 +419,9 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     //ESP_LOGD("custom","OperatingFlags: %x ",\
     ESP32_Midea_RS485.State.OperatingFlags);
     //_swing->publish_state((ESP32_Midea_RS485.State.OperatingFlags&0x05)==1);
-    _swing->publish_state(ESP32_Midea_RS485.State.OperatingFlags==5);
+    // swing is reported in mode flags bit 0x04 (OperatingFlags carries water pump/lock bits)
+    _swing->publish_state((ESP32_Midea_RS485.State.ModeFlags & 0x04) != 0);
+    swing = _swing->state;
     //_swingPos->publish_state((ESP32_Midea_RS485.State.OperatingFlags&0x04)>0);
     
 
