@@ -331,23 +331,19 @@ void ESP32_Midea_RS485Class::Update()
       }
       //set temp 
       SentData[8] =  DesiredState.SetTemp;
-      //set mode flags: bit field (MODE_FLAG_ECO 0x01, MODE_FLAG_AUX_HEAT 0x02,
-      //MODE_FLAG_SWING 0x04, MODE_FLAG_VENT 0x88). The MKG-300B drops to Off
-      //when the IR louver codes (0x41..0x47) are sent here; the MKG-250B instead
-      //needs them in bytes 9 and 12 (0x47 swing, 0x46 stop, echoed in response byte 0x11).
-      //On the MKG-250B, 0x00 leaves the louver as it is, and a louver code in the frame
-      //makes it refuse to power on, so send one only for a swing change on a running unit.
-      SentData[9] = MODE_FLAG_NORM;
+      //On the MKG, byte 9 is not the documented mode-flag field but a timer (echoed in
+      //response byte 0x11): any time bits make the 300B go to standby and give the 250B
+      //a countdown. Byte 12 is the louver code (0x47 swing, 0x46 stop), applied only
+      //together with 0x80 ("no timer") in byte 9. 0x00 in both clears a timer but also
+      //stops the 250B's swing, so the code is repeated while swing is on. The 250B
+      //refuses to power on with a louver code in the frame, so only on a running unit.
+      SentData[9] = 0;
       SentData[12] = 0;
-      if (Mkg250b) {
-        if (SwingChange && (State.OpMode != MIDEA_AC_OPMODE_OFF)) {
-          SentData[9] = (DesiredState.Swing == MIDEA_SWING_ON) ? MIDEA_SWING_AUTO : MIDEA_SWING1_OFF2;
-          SentData[12] = SentData[9];
-        }
-        SwingChange = false;
-      } else if (DesiredState.Swing == MIDEA_SWING_ON) {
-        SentData[9] |= MODE_FLAG_SWING;
+      if ((SwingChange || (DesiredState.Swing == MIDEA_SWING_ON)) && (State.OpMode != MIDEA_AC_OPMODE_OFF)) {
+        SentData[9] = TIMER_INVALID;
+        SentData[12] = (DesiredState.Swing == MIDEA_SWING_ON) ? MIDEA_SWING_AUTO : MIDEA_SWING1_OFF2;
       }
+      SwingChange = false;
       //timer start/stop: the MKG-250B refuses to power on from Off unless both are 0x00
       SentData[10] =  Mkg250b ? 0 : TIMER_INVALID;
       SentData[11] =  Mkg250b ? 0 : TIMER_INVALID;
