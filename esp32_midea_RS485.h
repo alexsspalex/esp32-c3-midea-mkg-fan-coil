@@ -108,8 +108,6 @@ class ESP32_Midea_RS485Class {
     uint8_t SentData[16];
     uint8_t ReceivedData[40];
     MideaACCommandType DesiredState;
-    //MKG-250B: timer bytes 0x00 (it refuses to power on with 0x80)
-    bool Mkg250b = false;
     //set when the swing switch was changed; the next set frame carries the louver code
     bool SwingChange = false;
 

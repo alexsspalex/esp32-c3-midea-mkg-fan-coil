@@ -344,9 +344,10 @@ void ESP32_Midea_RS485Class::Update()
         SentData[12] = (DesiredState.Swing == MIDEA_SWING_ON) ? MIDEA_SWING_AUTO : MIDEA_SWING1_OFF2;
       }
       SwingChange = false;
-      //timer start/stop: the MKG-250B refuses to power on from Off unless both are 0x00
-      SentData[10] =  Mkg250b ? 0 : TIMER_INVALID;
-      SentData[11] =  Mkg250b ? 0 : TIMER_INVALID;
+      //bytes 10/11: 0x00, not TIMER_INVALID (0x80). With 0x80 the MKG-250B refuses to
+      //power on, and both models turn off on a set frame while their louver swings.
+      SentData[10] =  0;
+      SentData[11] =  0;
       SentData[13] =  0xFF-SentData[1];
       SentData[15] =  PROLOGUE;
 

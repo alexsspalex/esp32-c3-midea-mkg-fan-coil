@@ -45,7 +45,7 @@ sensor:
 - platform: custom
   id: my_AC1
   lambda: |-
-    auto my_ACSensors1 = new BunicutzACSensor2(id(my_ac_mode1),id(my_ac_fan_mode1),id(ac_set_temp1),/*id(ac_aux_heat1),id(ac_echo_sleep1),id(ac_vent1),*/id(ac_swing1),id(ac_swing_pos1)/*,id(ac_lock1)*/,${mkg250b});
+    auto my_ACSensors1 = new BunicutzACSensor2(id(my_ac_mode1),id(my_ac_fan_mode1),id(ac_set_temp1),/*id(ac_aux_heat1),id(ac_echo_sleep1),id(ac_vent1),*/id(ac_swing1),id(ac_swing_pos1)/*,id(ac_lock1)*/);
     App.register_component(my_ACSensors1);
     return {my_ACSensors1->ACT1Temp,
             my_ACSensors1->ACT2ATemp,

@@ -58,10 +58,8 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   esphome::template_::TemplateSelect *&_SetFanMode_in,\
   esphome::template_::TemplateNumber *&_SetTemp_in, \
   esphome::template_::TemplateSwitch *&_swing_in, \
-  esphome::template_::TemplateSelect *&_swing_pos_in, \
-  bool mkg250b = false \
+  esphome::template_::TemplateSelect *&_swing_pos_in \
   ) : PollingComponent(5000)  {
-  ESP32_Midea_RS485.Mkg250b = mkg250b;
   _SetMode=_SetMode_in;
   _SetFanMode = _SetFanMode_in;
   _SetTemp=_SetTemp_in;
