@@ -16,6 +16,10 @@
 #define NOP() asm volatile ("nop")
 //float DesiredTemp2=18;
 
+class BunicutzACSensor2;
+// the fan coil on this ESP; the climate entity sends its changes through it
+static BunicutzACSensor2 *bunicutz_ac = nullptr;
+
 class BunicutzACSensor2 : public PollingComponent, public Sensor {
  public:
   // constructor
@@ -33,8 +37,6 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   //bool echo_sleep = 0;
   //bool vent = 0;
   bool swing = 0;
-  std::string swingPos = "Auto";
-  //bool swingPos = 0;
   //bool lock = 0;
 
   esphome::template_::TemplateSelect *_SetMode;
@@ -44,7 +46,6 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   //esphome::template_::TemplateSwitch *_echo_sleep;
   //esphome::template_::TemplateSwitch *_vent;
   esphome::template_::TemplateSwitch *_swing;
-  esphome::template_::TemplateSelect *_swingPos; 
   //esphome::template_::TemplateSwitch *_lock;
 
   uint8_t update_command=0;
@@ -57,14 +58,13 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   esphome::template_::TemplateSelect *&_SetMode_in,\
   esphome::template_::TemplateSelect *&_SetFanMode_in,\
   esphome::template_::TemplateNumber *&_SetTemp_in, \
-  esphome::template_::TemplateSwitch *&_swing_in, \
-  esphome::template_::TemplateSelect *&_swing_pos_in \
+  esphome::template_::TemplateSwitch *&_swing_in \
   ) : PollingComponent(5000)  {
+  bunicutz_ac = this;
   _SetMode=_SetMode_in;
   _SetFanMode = _SetFanMode_in;
   _SetTemp=_SetTemp_in;
   _swing = _swing_in;
-  _swingPos = _swing_pos_in;
 
     _SetMode->add_on_state_callback([this](std::string value, size_t size)
                                         { if((1 != update_internal)&&(value != SetMode)){update_command =1; mode_requested = true; update2();} });
@@ -74,9 +74,9 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
                                         { if((1 != update_internal)&&(value != SetTemp)){update_command =1;update2();}});
     _swing->add_on_state_callback([this](bool value)
                                         { if((1 != update_internal)&&(value != swing)){update_command =1; ESP32_Midea_RS485.SwingChange = true; update2();}});
-    // SwingPos intentionally has no callback: only swing on/off is sent (the MKG-300B
-    // has no louver field; on the MKG-250B fixed positions are untested).
-  
+    // No louver position control: the MKG-250B ignores the position codes 0x41..0x45
+    // (its remote only has swing on/stop), and the MKG-300B takes no louver codes at all.
+
   }
 
   float get_setup_priority() const override { return esphome::setup_priority::AFTER_WIFI; }
@@ -91,6 +91,31 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   void update2()  {
     ESP_LOGD("custom","Force update ");
     update();
+  }
+
+  // Apply several changes with one set command. A climate call can change mode, temp,
+  // fan and swing at once; going through the entity callbacks would send one frame per
+  // change, and the unit beeps on every frame.
+  void apply(const std::string &mode, const std::string &fan, float temp, bool new_swing)
+  {
+    bool mode_changed = (mode != _SetMode->state);
+    bool swing_changed = (new_swing != _swing->state);
+    if(!mode_changed && !swing_changed && (fan == _SetFanMode->state) && (temp == _SetTemp->state))
+    {
+        return;
+    }
+    // update the HA entities without their callbacks sending a command each
+    update_internal = 1;
+    if(mode_changed) { _SetMode->publish_state(mode); }
+    if(fan != _SetFanMode->state) { _SetFanMode->publish_state(fan); }
+    if(temp != _SetTemp->state) { _SetTemp->publish_state(temp); }
+    if(swing_changed) { _swing->publish_state(new_swing); }
+    update_internal = 0;
+
+    mode_requested = mode_changed;
+    if(swing_changed) { ESP32_Midea_RS485.SwingChange = true; }
+    update_command = 1;
+    update2();
   }
 
   int64_t lasttime = 0;
@@ -161,10 +186,6 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     if(SetMode == "Auto")
     {
         ESP32_Midea_RS485.SetMode(MIDEA_AC_OPMODE_AUTO);
-        if (ESP32_Midea_RS485.State.OpMode != ESP32_Midea_RS485.DesiredState.OpMode){
-            swing=false;
-            SetFanMode="Auto";  
-        }        
     }
     if(SetMode == "Auto_Heat")
     {
@@ -182,10 +203,6 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     if(SetMode =="Cool")
     {
         ESP32_Midea_RS485.SetMode(MIDEA_AC_OPMODE_COOL);
-        if (ESP32_Midea_RS485.State.OpMode != ESP32_Midea_RS485.DesiredState.OpMode){
-            swing=false;
-            SetFanMode="Auto";
-        }
     }
     if(SetMode == "Heat")
     {
@@ -420,7 +437,6 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
     // swing is reported in mode flags bit 0x04 (OperatingFlags carries water pump/lock bits)
     _swing->publish_state((ESP32_Midea_RS485.State.ModeFlags & 0x04) != 0);
     swing = _swing->state;
-    //_swingPos->publish_state((ESP32_Midea_RS485.State.OperatingFlags&0x04)>0);
     
 
     update_internal = 0;
@@ -432,5 +448,143 @@ class BunicutzACSensor2 : public PollingComponent, public Sensor {
   //ACT3Temp->publish_state(ESP32_Midea_RS485.State.T3Temp);
   ACNotResponding->publish_state(ESP32_Midea_RS485.State.ACNotResponding);
 
+  }
+};
+
+// One HA climate entity for the fan coil. It mirrors the Mode / Fan Mode / Set Temp / Swing
+// entities, which BunicutzACSensor2 keeps in sync with the unit, and sends changes through
+// BunicutzACSensor2::apply(), so each climate call is one set command.
+class MideaFanCoilClimate : public esphome::Component, public esphome::climate::Climate {
+ public:
+  MideaFanCoilClimate(esphome::select::Select *mode, esphome::select::Select *fan_mode,
+                      esphome::number::Number *set_temp, esphome::switch_::Switch *swing,
+                      esphome::sensor::Sensor *current_temp)
+      : mode_(mode), fan_mode_(fan_mode), set_temp_(set_temp), swing_(swing), current_temp_(current_temp) {}
+
+  void setup() override {
+    mode_->add_on_state_callback([this](std::string value, size_t index) { this->schedule_publish_(); });
+    fan_mode_->add_on_state_callback([this](std::string value, size_t index) { this->schedule_publish_(); });
+    set_temp_->add_on_state_callback([this](float value) { this->schedule_publish_(); });
+    swing_->add_on_state_callback([this](bool value) { this->schedule_publish_(); });
+    current_temp_->add_on_state_callback([this](float value) { this->schedule_publish_(); });
+  }
+
+  esphome::climate::ClimateTraits traits() override {
+    using namespace esphome::climate;
+    auto traits = ClimateTraits();
+    traits.set_supports_current_temperature(true);
+    // no Auto: not used on these fan coils. A unit put into Auto by its remote still
+    // shows as Heat/Cool (see mode_from_option_).
+    traits.set_supported_modes({CLIMATE_MODE_OFF, CLIMATE_MODE_COOL, CLIMATE_MODE_HEAT, CLIMATE_MODE_FAN_ONLY,
+                                CLIMATE_MODE_DRY});
+    traits.set_supported_fan_modes({CLIMATE_FAN_AUTO, CLIMATE_FAN_LOW, CLIMATE_FAN_MEDIUM, CLIMATE_FAN_HIGH});
+    traits.set_supported_swing_modes({CLIMATE_SWING_OFF, CLIMATE_SWING_VERTICAL});
+    traits.set_visual_min_temperature(17);
+    traits.set_visual_max_temperature(32);
+    traits.set_visual_temperature_step(1);
+    return traits;
+  }
+
+  void control(const esphome::climate::ClimateCall &call) override {
+    if (bunicutz_ac == nullptr) {
+      return;
+    }
+    std::string mode = mode_->state;
+    if (call.get_mode().has_value()) {
+      mode = mode_option_(*call.get_mode());
+    }
+    std::string fan = fan_mode_->state;
+    if (call.get_fan_mode().has_value()) {
+      fan = fan_option_(*call.get_fan_mode());
+    }
+    float temp = set_temp_->state;
+    if (call.get_target_temperature().has_value()) {
+      temp = std::min(32.0f, std::max(17.0f, roundf(*call.get_target_temperature())));
+    }
+    bool swing = swing_->state;
+    if (call.get_swing_mode().has_value()) {
+      swing = (*call.get_swing_mode() != esphome::climate::CLIMATE_SWING_OFF);
+    }
+    bunicutz_ac->apply(mode, fan, temp, swing);
+  }
+
+ protected:
+  esphome::select::Select *mode_;
+  esphome::select::Select *fan_mode_;
+  esphome::number::Number *set_temp_;
+  esphome::switch_::Switch *swing_;
+  esphome::sensor::Sensor *current_temp_;
+
+  // a poll updates several entities in a row; publish once, after the last of them
+  void schedule_publish_() {
+    this->set_timeout("publish", 50, [this]() { this->publish_(); });
+  }
+
+  void publish_() {
+    using namespace esphome::climate;
+    bool changed = false;
+    if (mode_->has_state() && (mode_->state != "Unknown")) {
+      ClimateMode m = mode_from_option_(mode_->state);
+      changed |= (m != this->mode);
+      this->mode = m;
+    }
+    if (fan_mode_->has_state() && (fan_mode_->state != "Unknown")) {
+      ClimateFanMode f = fan_from_option_(fan_mode_->state);
+      changed |= (!this->fan_mode.has_value() || (*this->fan_mode != f));
+      this->fan_mode = f;
+    }
+    if (set_temp_->has_state()) {
+      changed |= (set_temp_->state != this->target_temperature);
+      this->target_temperature = set_temp_->state;
+    }
+    ClimateSwingMode s = swing_->state ? CLIMATE_SWING_VERTICAL : CLIMATE_SWING_OFF;
+    changed |= (s != this->swing_mode);
+    this->swing_mode = s;
+    if (current_temp_->has_state()) {
+      changed |= (current_temp_->state != this->current_temperature);
+      this->current_temperature = current_temp_->state;
+    }
+    if (changed) {
+      this->publish_state();
+    }
+  }
+
+  static esphome::climate::ClimateMode mode_from_option_(const std::string &option) {
+    using namespace esphome::climate;
+    if (option == "Cool") return CLIMATE_MODE_COOL;
+    if (option == "Heat") return CLIMATE_MODE_HEAT;
+    if (option == "Fan") return CLIMATE_MODE_FAN_ONLY;
+    if (option == "Dry") return CLIMATE_MODE_DRY;
+    if ((option == "Auto") || (option == "Auto_Heat") || (option == "Auto_Cool")) return CLIMATE_MODE_HEAT_COOL;
+    return CLIMATE_MODE_OFF;
+  }
+
+  static std::string mode_option_(esphome::climate::ClimateMode mode) {
+    using namespace esphome::climate;
+    switch (mode) {
+      case CLIMATE_MODE_COOL: return "Cool";
+      case CLIMATE_MODE_HEAT: return "Heat";
+      case CLIMATE_MODE_FAN_ONLY: return "Fan";
+      case CLIMATE_MODE_DRY: return "Dry";
+      default: return "Off";
+    }
+  }
+
+  static esphome::climate::ClimateFanMode fan_from_option_(const std::string &option) {
+    using namespace esphome::climate;
+    if (option == "High") return CLIMATE_FAN_HIGH;
+    if (option == "Medium") return CLIMATE_FAN_MEDIUM;
+    if (option == "Low") return CLIMATE_FAN_LOW;
+    return CLIMATE_FAN_AUTO;
+  }
+
+  static std::string fan_option_(esphome::climate::ClimateFanMode fan) {
+    using namespace esphome::climate;
+    switch (fan) {
+      case CLIMATE_FAN_HIGH: return "High";
+      case CLIMATE_FAN_MEDIUM: return "Medium";
+      case CLIMATE_FAN_LOW: return "Low";
+      default: return "Auto";
+    }
   }
 };
