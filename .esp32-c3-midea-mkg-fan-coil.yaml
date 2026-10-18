@@ -2,16 +2,23 @@ esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
 
-  includes:
-    - bunicutz_AC_common.h
-    - esp32_midea_RS485.h
-    - esp32_midea_RS485.cpp
-
 esp32:
   board: esp32-c3-devkitm-1
   variant: esp32c3
   framework:
-    type: arduino
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+# XYE bus: MAX485 with automatic direction control
+uart:
+  id: xye_uart
+  rx_pin: GPIO20
+  tx_pin: GPIO21
+  baud_rate: 4800
 
 text_sensor:
   - platform: wifi_info
@@ -42,97 +49,18 @@ sensor:
   update_interval: 60s
 - platform: uptime
   name: Uptime Sensor
-- platform: custom
-  id: my_AC1
-  lambda: |-
-    auto my_ACSensors1 = new BunicutzACSensor2(id(my_ac_mode1),id(my_ac_fan_mode1),id(ac_set_temp1),/*id(ac_aux_heat1),id(ac_echo_sleep1),id(ac_vent1),*/id(ac_swing1)/*,id(ac_lock1)*/);
-    App.register_component(my_ACSensors1);
-    return {my_ACSensors1->ACT1Temp,
-            my_ACSensors1->ACT2ATemp,
-            // my_ACSensors1->ACT2BTemp,
-            // my_ACSensors1->ACT3Temp,
-            my_ACSensors1->ACNotResponding
-    };
-  sensors:
-  - name: "In Air Temp"
-    id: ac_in_air_temp1
-    unit_of_measurement: "°C"
-    accuracy_decimals: 0
-
-  - name: "Coil A Temp"
-    unit_of_measurement: "°C"
-    accuracy_decimals: 0
-
-  # - name: "Coil B Temp"
-  #   unit_of_measurement: "°C"
-  #   accuracy_decimals: 0
-
-  # - name: "Outdoor Temp"
-  #   unit_of_measurement: "°C"
-  #   accuracy_decimals: 0
-
-  - name: "Com State"
-    unit_of_measurement: ""
-    accuracy_decimals: 0
 
 climate:
-- platform: custom
-  lambda: |-
-    auto my_ac_climate1 = new MideaFanCoilClimate(id(my_ac_mode1),id(my_ac_fan_mode1),id(ac_set_temp1),id(ac_swing1),id(ac_in_air_temp1));
-    App.register_component(my_ac_climate1);
-    return {my_ac_climate1};
-  climates:
+- platform: midea_mkg
+  id: fan_coil
   # named after the device: climate.<device_name>
-  - name: None
-
-# Mode / Fan Mode / Set Temp / Swing hold the unit state for the glue and the climate
-# entity. They are internal: HA controls the fan coil through climate.<device>.
-select:
-  - platform: template
-    name: "Mode"
-    optimistic: true
-    internal: true
-    id: my_ac_mode1
-    options:
-      - "Off"
-      # the Auto options stay so a unit put into Auto by its remote is still parsed
-      - "Auto"
-      - "Auto_Heat"
-      - "Auto_Cool"
-      - "Cool"
-      - "Dry"
-      - "Heat"
-      - "Fan"
-      - "Unknown"
-
-  - platform: template
-    name: "Fan Mode"
-    optimistic: true
-    internal: true
-    id: my_ac_fan_mode1
-    options:
-      - "Auto"
-      - "High"
-      - "Medium"
-      - "Low"
-      - "Unknown"
-
-number:
-  - platform: template
-    name: "Set Temp"
-    id: ac_set_temp1
-    internal: true
-    optimistic: true
-    min_value: 17
-    max_value: 32
-    step: 1
-
-switch:
-  - platform: template
-    name: "Swing"
-    id: ac_swing1
-    internal: true
-    optimistic: true
+  name: None
+  in_air_temperature:
+    name: "In Air Temp"
+  coil_a_temperature:
+    name: "Coil A Temp"
+  com_state:
+    name: "Com State"
 
 button:
   - platform: restart
