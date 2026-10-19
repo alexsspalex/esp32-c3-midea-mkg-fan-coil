@@ -1,3 +1,8 @@
+substitutions:
+  # branch or tag the midea_mkg component is loaded from; a device yaml can override it
+  # to test a branch on one unit
+  component_ref: main
+
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
@@ -12,10 +17,12 @@ external_components:
   - source:
       type: git
       url: https://github.com/rubentsirunyan/esp32-c3-midea-mkg-fan-coil
-      ref: main
+      ref: ${component_ref}
       username: rubentsirunyan
       password: !secret github_token
     components: [midea_mkg]
+    # fetch on every build (the cached clone is used when GitHub can't be reached)
+    refresh: always
 
 # XYE bus: MAX485 with automatic direction control
 uart:

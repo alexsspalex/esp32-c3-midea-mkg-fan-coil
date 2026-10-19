@@ -1,31 +1,44 @@
 # esp32-c3-midea-mkg-fan-coil
 ESPHome Code for ESP32-C3 Boards with RS485 Modbus for Midea MKG Fan Coils
 
-The fan coil is the `midea_mkg` climate platform, an ESPHome external component in
-`components/midea_mkg` (needs ESPHome 2026.x). The repo yamls load it from the local folder;
-a yaml elsewhere (e.g. the HA ESPHome add-on) can load it from GitHub:
+Needs ESPHome 2026.x.
+
+- `components/midea_mkg/` — the fan coil as an ESPHome external component (`midea_mkg` climate platform)
+- `packages/common.yaml` — Wi-Fi, API, OTA, logger, web server, time
+- `packages/fan-coil.yaml` — board, XYE bus (`uart:`), the climate entity and its sensors
+- `packages/debug.yaml` — the `send_raw` action for sending raw XYE frames
+- `*-midea-fan-coil.yaml` — one per unit: substitutions plus the packages
+
+The repo is private, so the component and the packages are fetched with a GitHub token
+(`github_token` in `secrets.yaml`; a fine-grained token with read-only Contents access to this repo).
+`secrets.yaml` also needs `wifi_ssid`, `wifi_password`, `wifi_ap_password`, `api_password` and
+`ota_password`.
+
+## Home Assistant ESPHome add-on
+
+A device yaml in the add-on loads the packages straight from GitHub; `!secret` in them is looked up in
+the add-on's own `secrets.yaml`:
 
 ```yaml
-external_components:
-  - source: github://rubentsirunyan/esp32-c3-midea-mkg-fan-coil@esphome-2026
-    components: [midea_mkg]
+substitutions:
+  device_name: my-midea-fan-coil
+  friendly_name: My Midea Fan Coil
+  icon: mdi:hvac
+  ip_address: 192.168.1.50
+  default_gateway: 192.168.1.1
+  subnet: 255.255.255.0
 
-uart:
-  id: xye_uart
-  rx_pin: GPIO20
-  tx_pin: GPIO21
-  baud_rate: 4800
-
-climate:
-  - platform: midea_mkg
-    id: fan_coil
-    name: None
-    in_air_temperature:
-      name: "In Air Temp"
-    coil_a_temperature:
-      name: "Coil A Temp"
-    com_state:
-      name: "Com State"
+packages:
+  fan_coil:
+    url: https://github.com/rubentsirunyan/esp32-c3-midea-mkg-fan-coil
+    ref: main
+    username: rubentsirunyan
+    password: !secret github_token
+    files: [packages/common.yaml, packages/fan-coil.yaml, packages/debug.yaml]
+    refresh: always
 ```
+
+To test a branch on one unit, set both `ref: <branch>` in its package and `component_ref: <branch>`
+in its substitutions (the component is loaded separately, from `component_ref`).
 
 See [FINDINGS.md](FINDINGS.md) for the MKG-250B / MKG-300B protocol quirks.
