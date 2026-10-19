@@ -5,8 +5,10 @@
 #ifndef _esp32_midea_rs485_h
     #define _esp32_midea_rs485_h
     
-    #include "Arduino.h"
-    
+    #include "esphome/components/uart/uart.h"
+
+namespace esphome::midea_mkg {
+
     typedef enum{
       MIDEA_AC_OPMODE_OFF=0,
       MIDEA_AC_OPMODE_AUTO,
@@ -89,9 +91,8 @@
 
 class ESP32_Midea_RS485Class {
   public:
-    ESP32_Midea_RS485Class(HardwareSerial *hwSerial, uint8_t ro_pin, uint8_t di_pin, /*uint8_t re_de_pin,*/ uint8_t master_id, uint8_t slave_id, uint8_t command_time, uint8_t response_timeout);
-    
-    virtual void begin(HardwareSerial *hwSerial, uint8_t ro_pin, uint8_t di_pin, /*uint8_t re_de_pin,*/ uint8_t master_id, uint8_t slave_id, uint8_t command_time, uint8_t response_timeout);
+    //the bus is the uart: component (pins and 4800 8N1 are set in its YAML)
+    void begin(uart::UARTDevice *bus, uint8_t master_id, uint8_t slave_id, uint8_t command_time, uint8_t response_timeout);
     uint8_t SetMode(MideaACOpModeType mode);
     uint8_t SetFanMode(MideaACFanModeType fan_mode);
     uint8_t SetTemp(uint8_t temp);
@@ -104,22 +105,20 @@ class ESP32_Midea_RS485Class {
     void Lock();
     void Unlock();
     void SendRaw(const uint8_t *frame);
-    MideaACPropertiesType State;
-    uint8_t SentData[16];
-    uint8_t ReceivedData[40];
-    MideaACCommandType DesiredState;
+    MideaACPropertiesType State{};
+    uint8_t SentData[16]{};
+    uint8_t ReceivedData[40]{};
+    MideaACCommandType DesiredState{};
     //set when the swing switch was changed; the next set frame carries the louver code
     bool SwingChange = false;
 
   private:
-    HardwareSerial *SerialBus;
-    uint8_t datain_pin;
-    uint8_t dataout_pin;
-    uint8_t SlaveId;
-    uint8_t MasterId;
-    uint8_t Master_Send_Time;
-    uint8_t Slave_Resp_Time;
-    uint8_t UpdateNextCycle;
+    uart::UARTDevice *SerialBus{nullptr};
+    uint8_t SlaveId{0};
+    uint8_t MasterId{0};
+    uint8_t Master_Send_Time{0};
+    uint8_t Slave_Resp_Time{0};
+    uint8_t UpdateNextCycle{0};
   protected:
     uint8_t CalculateCRC(uint8_t len);
     void ClearResponseBuffer();
@@ -127,8 +126,8 @@ class ESP32_Midea_RS485Class {
     uint8_t ParseResponse();
     uint8_t CalculateSetTime(uint32_t time);
     uint32_t CalculateGetTime(uint8_t time);
-}; 
+};
 
-extern ESP32_Midea_RS485Class ESP32_Midea_RS485;  
+}  // namespace esphome::midea_mkg
 
 #endif
