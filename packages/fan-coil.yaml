@@ -66,6 +66,7 @@ climate:
   id: fan_coil
   # named after the device: climate.<device_name>
   name: None
+  icon: mdi:hvac
   in_air_temperature:
     name: "In Air Temp"
   coil_a_temperature:

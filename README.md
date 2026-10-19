@@ -7,7 +7,8 @@ Needs ESPHome 2026.x.
 - `packages/common.yaml` — Wi-Fi, API, OTA, logger, web server, time
 - `packages/fan-coil.yaml` — board, XYE bus (`uart:`), the climate entity and its sensors
 - `packages/debug.yaml` — the `send_raw` action for sending raw XYE frames
-- `*-midea-fan-coil.yaml` — one per unit: substitutions plus the packages
+- `*-midea-fan-coil.yaml` — one per unit: name, IP and the packages it uses (for building from the
+  repo; the HA add-on has its own copy, below)
 
 The repo is private, so the component and the packages are fetched with a GitHub token
 (`github_token` in `secrets.yaml`; a fine-grained token with read-only Contents access to this repo).
@@ -16,14 +17,13 @@ The repo is private, so the component and the packages are fetched with a GitHub
 
 ## Home Assistant ESPHome add-on
 
-A device yaml in the add-on loads the packages straight from GitHub; `!secret` in them is looked up in
-the add-on's own `secrets.yaml`:
+A device yaml in the add-on holds the unit's name and IP and loads the packages straight from GitHub;
+`!secret` in them is looked up in the add-on's own `secrets.yaml`:
 
 ```yaml
 substitutions:
   device_name: my-midea-fan-coil
   friendly_name: My Midea Fan Coil
-  icon: mdi:hvac
   ip_address: 192.168.1.50
   default_gateway: 192.168.1.1
   subnet: 255.255.255.0
@@ -37,6 +37,10 @@ packages:
     files: [packages/common.yaml, packages/fan-coil.yaml, packages/debug.yaml]
     refresh: always
 ```
+
+Leave `packages/debug.yaml` out of `files:` on a unit that doesn't need the `send_raw` action.
+`refresh: always` fetches the repo on every build (the cached clone is used when GitHub can't be
+reached).
 
 To test a branch on one unit, set both `ref: <branch>` in its package and `component_ref: <branch>`
 in its substitutions (the component is loaded separately, from `component_ref`).
