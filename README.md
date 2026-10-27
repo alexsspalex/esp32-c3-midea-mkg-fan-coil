@@ -12,8 +12,8 @@ Needs ESPHome 2026.x.
 
 The repo is private, so the component and the packages are fetched with a GitHub token
 (`github_token` in `secrets.yaml`; a fine-grained token with read-only Contents access to this repo).
-`secrets.yaml` also needs `wifi_ssid`, `wifi_password`, `wifi_ap_password`, `api_password` and
-`ota_password`.
+`secrets.yaml` also needs `wifi_ssid`, `wifi_password`, `wifi_ap_password` and `api_password`
+(the API encryption key; OTA uploads are encrypted with it too).
 
 ## Home Assistant ESPHome add-on
 

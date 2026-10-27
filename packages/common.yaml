@@ -23,7 +23,8 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    # encrypted with the api: key
+    encryption:
 
 logger:
   level: DEBUG
