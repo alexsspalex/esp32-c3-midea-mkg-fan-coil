@@ -1,2 +1,5 @@
 secrets.yaml
 .esphome/
+# per-unit device yamls (names, IPs); see example.yaml
+*-midea-fan-coil.yaml
+FINDINGS.md

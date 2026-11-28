@@ -1,6 +1,6 @@
 api:
   actions:
-    # Debug: send an arbitrary XYE frame, e.g. "aa c3 00 00 80 00 88 80 14 00 80 80 00".
+    # Debug: send an arbitrary XYE frame, e.g. "aa c3 00 00 80 00 88 80 14 00 00 00 00".
     # Bytes 13 (command check), 14 (CRC) and 15 (prologue) are filled in automatically.
     - action: send_raw
       variables:

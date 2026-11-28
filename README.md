@@ -7,8 +7,10 @@ Needs ESPHome 2026.x.
 - `packages/common.yaml` — Wi-Fi, API, OTA, logger, web server, time
 - `packages/fan-coil.yaml` — board, XYE bus (`uart:`), the climate entity and its sensors
 - `packages/debug.yaml` — the `send_raw` action for sending raw XYE frames
-- `*-midea-fan-coil.yaml` — one per unit: name, IP and the packages it uses (for building from the
-  repo; the HA add-on has its own copy, below)
+- `example.yaml` — a device yaml: name, IP and the packages it uses. For building from the repo,
+  copy it to `<name>-midea-fan-coil.yaml` per unit (gitignored); the HA add-on has its own copy, below
+- `docs/` — protocol notes and how-tos: [MKG-300B vs MKG-250B](docs/MKG-300B-vs-MKG-250B.md),
+  [raw XYE frames](docs/xye-raw-frames.md), [building and flashing](docs/building-and-flashing.md)
 
 The repo is private, so the component and the packages are fetched with a GitHub token
 (`github_token` in `secrets.yaml`; a fine-grained token with read-only Contents access to this repo).
@@ -44,5 +46,3 @@ reached).
 
 To test a branch on one unit, set both `ref: <branch>` in its package and `component_ref: <branch>`
 in its substitutions (the component is loaded separately, from `component_ref`).
-
-See [FINDINGS.md](FINDINGS.md) for the MKG-250B / MKG-300B protocol quirks.
