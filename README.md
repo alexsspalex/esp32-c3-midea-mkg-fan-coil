@@ -1,6 +1,10 @@
 # esp32-c3-midea-mkg-fan-coil
 ESPHome Code for ESP32-C3 Boards with RS485 Modbus for Midea MKG Fan Coils
 
+Based on [ESP32_Midea_RS485](https://github.com/Bunicutz/ESP32_Midea_RS485) by Bunicutz: the XYE
+driver (`components/midea_mkg/esp32_midea_RS485.*`) started as a copy of that library and was adapted
+for the MKG fan coils and ESPHome. MIT licensed, see [LICENSE](LICENSE).
+
 Needs ESPHome 2026.x.
 
 - `components/midea_mkg/` — the fan coil as an ESPHome external component (`midea_mkg` climate platform)
