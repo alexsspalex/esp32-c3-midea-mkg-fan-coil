@@ -16,9 +16,7 @@ Needs ESPHome 2026.x.
 - `docs/` — protocol notes and how-tos: [MKG-300B vs MKG-250B](docs/MKG-300B-vs-MKG-250B.md),
   [raw XYE frames](docs/xye-raw-frames.md), [building and flashing](docs/building-and-flashing.md)
 
-The repo is private, so the component and the packages are fetched with a GitHub token
-(`github_token` in `secrets.yaml`; a fine-grained token with read-only Contents access to this repo).
-`secrets.yaml` also needs `wifi_ssid`, `wifi_password`, `wifi_ap_password` and `api_password`
+`secrets.yaml` needs `wifi_ssid`, `wifi_password`, `wifi_ap_password` and `api_password`
 (the API encryption key; OTA uploads are encrypted with it too).
 
 ## Home Assistant ESPHome add-on
@@ -38,8 +36,6 @@ packages:
   fan_coil:
     url: https://github.com/rubentsirunyan/esp32-c3-midea-mkg-fan-coil
     ref: main
-    username: rubentsirunyan
-    password: !secret github_token
     files: [packages/common.yaml, packages/fan-coil.yaml, packages/debug.yaml]
     refresh: always
 ```

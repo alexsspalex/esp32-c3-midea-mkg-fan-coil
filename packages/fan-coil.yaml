@@ -18,8 +18,6 @@ external_components:
       type: git
       url: https://github.com/rubentsirunyan/esp32-c3-midea-mkg-fan-coil
       ref: ${component_ref}
-      username: rubentsirunyan
-      password: !secret github_token
     components: [midea_mkg]
     # fetch on every build (the cached clone is used when GitHub can't be reached)
     refresh: always
