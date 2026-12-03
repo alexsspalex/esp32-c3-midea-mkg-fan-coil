@@ -46,3 +46,34 @@ reached).
 
 To test a branch on one unit, set both `ref: <branch>` in its package and `component_ref: <branch>`
 in its substitutions (the component is loaded separately, from `component_ref`).
+## Tested units
+
+### Elnur Gabarrón FGS40DC wall-mounted fan coil (rebranded Midea)
+
+- **Unit:** Elnur Gabarrón FGS40DC, wall-mounted fan coil for aerothermal
+  systems (https://www.elnur.es/producto/unidad-fancoil-fgs40dc-instalacion-mural-para-aerotermia/)
+- **Controller:** ESP32-C3 + generic TTL-to-RS485 module (AYWHP, 3.3 V/5 V,
+  automatic hardware flow control)
+- **ESPHome:** 2026.11, running as a Home Assistant add-on
+- **UART pins:** GPIO20 / GPIO21, 4800 baud (XYE bus)
+- **Result:** working, with full control from Home Assistant
+
+**Wiring**
+
+| RS485 module | Fan coil terminal |
+|--------------|-------------------|
+| A            | Y                 |
+| B            | X                 |
+| GND          | not connected     |
+
+**"FOR NET" board settings**
+- DIP switch: both switches OFF
+- Rotary address selector: 0
+
+**Notes**
+- The unit has X, Y, (E) terminals. The (E) terminal was left unconnected
+  and communication works with only the A/B pair.
+- No wall controller is needed. The wires already on X/Y/E are the unit's
+  internal connection to the XYE port.
+    refresh: always
+```
